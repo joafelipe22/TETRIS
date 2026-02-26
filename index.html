@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tetris Evolution - 30 Fases</title>
+    <style>
+        body { background: #050505; color: #fff; font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+        #game-box { position: relative; border: 10px solid #222; background: #000; box-shadow: 0 0 50px #3498db66; border-radius: 10px; }
+        canvas { display: block; }
+        .painel { position: absolute; top: 0; right: -220px; width: 180px; text-align: left; }
+        .info { background: #111; padding: 15px; border-radius: 8px; border-left: 4px solid #3498db; margin-bottom: 10px; }
+        .label { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 1px; }
+        .valor { font-size: 28px; font-weight: bold; color: #3498db; }
+        #msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.95); padding: 40px; border: 2px solid #3498db; text-align: center; display: none; z-index: 100; border-radius: 15px; }
+        button { background: #3498db; border: none; padding: 15px 30px; color: #fff; font-weight: bold; cursor: pointer; border-radius: 5px; font-size: 18px; }
+        .controles { margin-top: 20px; color: #555; font-size: 13px; text-align: center; }
+    </style>
+</head>
+<body>
+
+    <h1 style="color: #3498db; margin-bottom: 10px;">TETRIS EVOLUTION</h1>
+
+    <div id="game-box">
+        <canvas id="tetris" width="240" height="400"></canvas>
+        
+        <div class="painel">
+            <div class="info">
+                <div class="label">Pontos</div>
+                <div id="score" class="valor">0</div>
+            </div>
+            <div class="info">
+                <div class="label">Fase</div>
+                <div id="level" class="valor">1 / 30</div>
+            </div>
+            <div class="info">
+                <div class="label">Linhas Restantes</div>
+                <div id="lines" class="valor">10</div>
+            </div>
+        </div>
+
+        <div id="msg">
+            <h2 id="msg-txt" style="color: #e74c3c;">GAME OVER</h2>
+            <p id="msg-sub" style="color: #eee;"></p>
+            <button onclick="resetar()">JOGAR DE NOVO</button>
+        </div>
+    </div>
+
+    <div class="controles">Setas: Mover/Girar | Espaço: Cair Instantâneo (Hard Drop)</div>
+
+    <script>
+        const canvas = document.getElementById('tetris');
+        const ctx = canvas.getContext('2d');
+        ctx.scale(20, 20);
+
+        // Configuração das Peças
+        function criarPeca(tipo) {
+            if (tipo === 'I') return [[0,1,0,0],[0,1,0,0],[0,1,0,0],[0,1,0,0]];
+            if (tipo === 'L') return [[0,2,0],[0,2,0],[0,2,2]];
+            if (tipo === 'J') return [[0,3,0],[0,3,0],[3,3,0]];
+            if (tipo === 'O') return [[4,4],[4,4]];
+            if (tipo === 'Z') return [[5,5,0],[0,5,5],[0,0,0]];
+            if (tipo === 'S') return [[0,6,6],[6,6,0],[0,0,0]];
+            if (tipo === 'T') return [[0,7,0],[7,7,7],[0,0,0]];
+        }
+
+        const cores = [null, '#00d2ff', '#ff9f43', '#2e86de', '#feca57', '#ff6b6b', '#1dd1a1', '#a29bfe'];
+
+        function criarMatriz(w, h) {
+            const matriz = [];
+            while (h--) matriz.push(new Array(w).fill(0));
+            return matriz;
+        }
+
+        function desenhar() {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            desenharMatriz(arena, {x: 0, y: 0});
+            desenharMatriz(player.matriz, player.pos);
+        }
+
+        function desenharMatriz(matriz, offset) {
+            matriz.forEach((row, y) => {
+                row.forEach((valor, x) => {
+                    if (valor !== 0) {
+                        // Estilo Neon
+                        ctx.shadowBlur = 10;
+                        ctx.shadowColor = cores[valor];
+                        ctx.fillStyle = cores[valor];
+                        ctx.fillRect(x + offset.x, y + offset.y, 1, 1);
+                        ctx.shadowBlur = 0;
+                        ctx.strokeStyle = '#000';
+                        ctx.lineWidth = 0.05;
+                        ctx.strokeRect(x + offset.x, y + offset.y, 1, 1);
+                    }
+                });
+            });
+        }
+
+        function fundir(arena, player) {
+            player.matriz.forEach((row, y) => {
+                row.forEach((valor, x) => {
+                    if (valor !== 0) {
+                        arena[y + player.pos.y][x + player.pos.x] = valor;
+                    }
+                });
+            });
+        }
+
+        function colisao(arena, player) {
+            const [m, o] = [player.matriz, player.pos];
+            for (let y = 0; y < m.length; ++y) {
+                for (let x = 0; x < m[y].length; ++x) {
+                    if (m[y][x] !== 0 && (arena[y + o.y] && arena[y + o.y][x + o.x]) !== 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function limparLinhas() {
+            let contadorLinhas = 0;
+            outer: for (let y = arena.length - 1; y > 0; --y) {
+                for (let x = 0; x < arena[y].length; ++x) {
+                    if (arena[y][x] === 0) continue outer;
+                }
+                const row = arena.splice(y, 1).fill(0);
+                arena.unshift(row);
+                ++y;
+                contadorLinhas++;
+            }
+            if (contadorLinhas > 0) {
+                player.score += (contadorLinhas * 100) * player.level;
+                player.linesTotal += contadorLinhas;
+                player.linesLevel += contadorLinhas;
+
+                // Lógica de 30 Fases
+                if (player.linesLevel >= 10 && player.level < 30) {
+                    player.level++;
+                    player.linesLevel = 0;
+                    dropInterval *= 0.85; // Acelera 15% por fase
+                }
+                atualizarUI();
+            }
+        }
+
+        function playerDrop() {
+            player.pos.y++;
+            if (colisao(arena, player)) {
+                player.pos.y--;
+                fundir(arena, player);
+                playerReset();
+                limparLinhas();
+            }
+            dropCounter = 0;
+        }
+
+        function hardDrop() {
+            while (!colisao(arena, player)) {
+                player.pos.y++;
+            }
+            player.pos.y--;
+            fundir(arena, player);
+            playerReset();
+            limparLinhas();
+            dropCounter = 0;
+        }
+
+        function playerMove(dir) {
+            player.pos.x += dir;
+            if (colisao(arena, player)) player.pos.x -= dir;
+        }
+
+        function rotate(matrix, dir) {
+            for (let y = 0; y < matrix.length; ++y) {
+                for (let x = 0; x < y; ++x) {
+                    [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+                }
+            }
+            if (dir > 0) matrix.forEach(row => row.reverse());
+            else matrix.reverse();
+        }
+
+        function playerRotate(dir) {
+            const pos = player.pos.x;
+            let offset = 1;
+            rotate(player.matriz, dir);
+            while (colisao(arena, player)) {
+                player.pos.x += offset;
+                offset = -(offset + (offset > 0 ? 1 : -1));
+                if (offset > player.matriz[0].length) {
+                    rotate(player.matriz, -dir);
+                    player.pos.x = pos;
+                    return;
+                }
+            }
+        }
+
+        function playerReset() {
+            const pecas = 'ILJOTSZ';
+            player.matriz = criarPeca(pecas[pecas.length * Math.random() | 0]);
+            player.pos.y = 0;
+            player.pos.x = (arena[0].length / 2 | 0) - (player.matriz[0].length / 2 | 0);
+            if (colisao(arena, player)) {
+                fimDeJogo();
+            }
+        }
+
+        function fimDeJogo() {
+            rodando = false;
+            document.getElementById('msg').style.display = 'block';
+            document.getElementById('msg-sub').innerText = `Você chegou na Fase ${player.level} com ${player.score} pontos!`;
+        }
+
+        function atualizarUI() {
+            document.getElementById('score').innerText = player.score;
+            document.getElementById('level').innerText = player.level + " / 30";
+            document.getElementById('lines').innerText = 10 - player.linesLevel;
+        }
+
+        function resetar() {
+            arena.forEach(row => row.fill(0));
+            player.score = 0;
+            player.linesLevel = 0;
+            player.level = 1;
+            dropInterval = 1000;
+            rodando = true;
+            document.getElementById('msg').style.display = 'none';
+            playerReset();
+            atualizarUI();
+        }
+
+        let dropCounter = 0;
+        let dropInterval = 1000;
+        let lastTime = 0;
+        let rodando = true;
+
+        function update(time = 0) {
+            if (rodando) {
+                const deltaTime = time - lastTime;
+                lastTime = time;
+                dropCounter += deltaTime;
+                if (dropCounter > dropInterval) playerDrop();
+                desenhar();
+            }
+            requestAnimationFrame(update);
+        }
+
+        const arena = criarMatriz(12, 20);
+        const player = { pos: {x: 0, y: 0}, matriz: null, score: 0, linesLevel: 0, level: 1 };
+
+        document.addEventListener('keydown', event => {
+            if (!rodando) return;
+            if (event.keyCode === 37) playerMove(-1); // Esquerda
+            else if (event.keyCode === 39) playerMove(1); // Direita
+            else if (event.keyCode === 40) playerDrop(); // Baixo
+            else if (event.keyCode === 38) playerRotate(1); // Cima (Girar)
+            else if (event.keyCode === 32) hardDrop(); // Espaço (Cair tudo)
+        });
+
+        playerReset();
+        atualizarUI();
+        update();
+    </script>
+</body>
+</html>
